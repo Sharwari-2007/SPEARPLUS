@@ -1,0 +1,16 @@
+{
+  "name": "sparepulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SparePulse - Hyperlocal Industrial SOS & Mutual-Aid Network",
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "start": "concurrently -n API,WEB -c cyan,green \"npm --prefix server start\" \"npm --prefix client run preview\"",
+    "server": "npm --prefix server run dev",
+    "client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
