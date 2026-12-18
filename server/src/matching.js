@@ -115,18 +115,26 @@ function tokenize(text) {
     .filter((t) => t.length >= 2);
 }
 
+function parseJson(value, fallback) {
+  try {
+    return JSON.parse(value || fallback);
+  } catch {
+    return JSON.parse(fallback);
+  }
+}
+
 function parseOrg(org) {
   return {
     ...org,
-    machine_profiles: JSON.parse(org.machine_profiles || '[]'),
-    capabilities: JSON.parse(org.capabilities || '[]'),
+    machine_profiles: parseJson(org.machine_profiles, '[]'),
+    capabilities: parseJson(org.capabilities, '[]'),
   };
 }
 
 function parseInv(item) {
   return {
     ...item,
-    specs: JSON.parse(item.specs || '{}'),
+    specs: parseJson(item.specs, '{}'),
   };
 }
 
@@ -414,7 +422,7 @@ export function runMatchingEngine(sosId, { createPings = true } = {}) {
   return {
     sos: {
       ...sos,
-      specs: JSON.parse(sos.specs || '{}'),
+      specs: parseJson(sos.specs, '{}'),
     },
     requester,
     exact_matches: exactMatches,

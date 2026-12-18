@@ -17,12 +17,20 @@ app.use(express.json({ limit: '2mb' }));
 const seedStatus = seedDatabase();
 console.log('SparePulse DB initialized:', seedStatus);
 
+function parseJson(value, fallback) {
+  try {
+    return JSON.parse(value || fallback);
+  } catch {
+    return JSON.parse(fallback);
+  }
+}
+
 function parseOrgRow(row) {
   if (!row) return null;
   return {
     ...row,
-    machine_profiles: JSON.parse(row.machine_profiles || '[]'),
-    capabilities: JSON.parse(row.capabilities || '[]'),
+    machine_profiles: parseJson(row.machine_profiles, '[]'),
+    capabilities: parseJson(row.capabilities, '[]'),
   };
 }
 
@@ -77,7 +85,7 @@ app.get('/api/inventory', (req, res) => {
   res.json(
     rows.map((r) => ({
       ...r,
-      specs: JSON.parse(r.specs || '{}'),
+      specs: parseJson(r.specs, '{}'),
     }))
   );
 });
@@ -95,7 +103,7 @@ app.get('/api/sos', (req, res) => {
   res.json(
     rows.map((r) => ({
       ...r,
-      specs: JSON.parse(r.specs || '{}'),
+      specs: parseJson(r.specs, '{}'),
     }))
   );
 });
@@ -170,23 +178,30 @@ app.post('/api/sos', (req, res) => {
 app.post('/api/locks', (req, res) => {
   try {
     const { sos_id, provider_org_id, inventory_id, mode = 'BUY' } = req.body;
-    if (!sos_id || !provider_org_id || !inventory_id) {
-      return res.status(400).json({ error: 'sos_id, provider_org_id, and inventory_id are required' });
+    const sosId = Number(sos_id);
+    const providerOrgId = Number(provider_org_id);
+    const inventoryId = Number(inventory_id);
+    if (!Number.isInteger(sosId) || !Number.isInteger(providerOrgId) || !Number.isInteger(inventoryId)) {
+      return res.status(400).json({ error: 'sos_id, provider_org_id, and inventory_id must be valid IDs' });
     }
     if (!['BUY', 'BORROW_RGP'].includes(mode)) {
       return res.status(400).json({ error: 'mode must be BUY or BORROW_RGP' });
     }
 
     const lockTx = db.transaction(() => {
-      const sos = db.prepare('SELECT * FROM sos_requests WHERE id = ?').get(Number(sos_id));
+      const sos = db.prepare('SELECT * FROM sos_requests WHERE id = ?').get(sosId);
       if (!sos) throw Object.assign(new Error('SOS request not found'), { status: 404 });
+      if (sos.status === 'FULFILLED') throw Object.assign(new Error('SOS request is already fulfilled'), { status: 409 });
 
-      const inv = db.prepare('SELECT * FROM inventory WHERE id = ?').get(Number(inventory_id));
+      const inv = db.prepare('SELECT * FROM inventory WHERE id = ?').get(inventoryId);
       if (!inv) throw Object.assign(new Error('Inventory item not found'), { status: 404 });
       if (inv.quantity <= 0) throw Object.assign(new Error('Part is out of stock'), { status: 409 });
 
-      const provider = db.prepare('SELECT * FROM organizations WHERE id = ?').get(Number(provider_org_id));
+      const provider = db.prepare('SELECT * FROM organizations WHERE id = ?').get(providerOrgId);
       if (!provider) throw Object.assign(new Error('Provider organization not found'), { status: 404 });
+      if (inv.org_id !== provider.id) {
+        throw Object.assign(new Error('Inventory item does not belong to the selected provider'), { status: 400 });
+      }
 
       // Decrement inventory quantity
       db.prepare('UPDATE inventory SET quantity = quantity - 1 WHERE id = ?').run(inv.id);
@@ -219,7 +234,7 @@ app.post('/api/locks', (req, res) => {
       // Update SOS status to LOCKED
       db.prepare("UPDATE sos_requests SET status = 'LOCKED' WHERE id = ?").run(sos.id);
 
-      // Award +10 Karma points (capped at 100 for display or allowed to grow? Spec says karma_score (0-100), let's cap at 100 or allow up to 100, actually let's check: cap at 100 so leaderboard stays 0-100, or store exact? Let's cap at 100 if >=95? Wait: "Also awards +10 Karma points to the provider" — if a 86 score becomes 96, or 92 becomes 100, let's use MIN(100, karma_score + 10) OR let it increment cleanly. Wait: if someone has 94 and gets +10, capping at 100 might hide the +10 badge! Let's check schema: "karma_score (0-100)". Let's cap at 100 in DB or show exact? Let's compute newKarma = Math.min(100, provider.karma_score + 10), and return karma_awarded: 10 in the response so both 0-100 invariant and +10 reward are crystal clear!)
+      // Award Karma while preserving the 0-100 score invariant.
       const newKarma = Math.min(100, provider.karma_score + 10);
       db.prepare('UPDATE organizations SET karma_score = ? WHERE id = ?').run(newKarma, provider.id);
 
@@ -326,7 +341,7 @@ app.get('/api/pings', (req, res) => {
   res.json(
     rows.map((r) => ({
       ...r,
-      target_machines: JSON.parse(r.target_machines || '[]'),
+      target_machines: parseJson(r.target_machines, '[]'),
     }))
   );
 });
